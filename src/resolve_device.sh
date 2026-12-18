@@ -20,6 +20,7 @@ log_error() {
 usage() {
     echo "Usage: $0 <path>"
     echo "Resolves the underlying physical device for the given path."
+    echo "An LVM volume spanning several disks prints them space-separated (e.g. sda sdb)."
 }
 
 # --- Main Logic ---
@@ -101,8 +102,8 @@ fi
 
 # Handle LVM logical volumes. The filesystem on an LV reports as ext4/xfs/etc.,
 # so LVM is detected here from the device type rather than the FSTYPE case above.
-# An LV can be striped/mirrored across many physical volumes; we only resolve it
-# when it maps to a single underlying disk, and error otherwise.
+# An LV can be striped/mirrored across many physical volumes; all of its
+# underlying disks are printed as a space-separated list (e.g. sda sdb).
 if ! SOURCE_TYPE=$(lsblk -dno TYPE "$MOUNT_SOURCE" 2>/dev/null); then
     log_error "'$MOUNT_SOURCE' is not a resolvable block device (fstype: $FSTYPE)."
     exit "$EXIT_ERR_UNSUPPORTED"
@@ -116,12 +117,9 @@ if [[ "$SOURCE_TYPE" == "lvm" ]]; then
     if [[ "${#LVM_DISKS[@]}" -eq 0 ]]; then
         log_error "Could not resolve any physical device for LVM volume '$MOUNT_SOURCE'."
         exit "$EXIT_ERR_GENERIC"
-    elif [[ "${#LVM_DISKS[@]}" -gt 1 ]]; then
-        log_error "LVM volume '$MOUNT_SOURCE' spans multiple physical devices (${LVM_DISKS[*]}); cannot resolve a single device."
-        exit "$EXIT_ERR_UNSUPPORTED"
     fi
 
-    echo "${LVM_DISKS[0]}"
+    echo "${LVM_DISKS[*]}"
     exit "$EXIT_SUCCESS"
 fi
 

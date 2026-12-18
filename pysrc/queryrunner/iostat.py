@@ -1,5 +1,8 @@
+import logging
 import subprocess
 import psutil
+
+logger: logging.Logger = logging.getLogger(__name__)
 
 class IOStat:
     def __init__(self, db: str):
@@ -8,9 +11,13 @@ class IOStat:
         if resolve_device.returncode != 0:
             logger.error("Error occurred while mapping DB dir to a device: %s", resolve_device.stderr)
             logger.error("IO statistics will not be captured")
-            self.device = None
+            self.devices = None
         else:
-            self.device = resolve_device.stdout.split('\n')[0].strip()
+            # A multi-disk LVM volume resolves to a space-separated list, e.g. sda sdb
+            self.devices = resolve_device.stdout.split('\n')[0].split() or None
 
     def get_io_stat(self) -> int:
-        return None if self.device is None else psutil.disk_io_counters(perdisk=True)[self.device].read_bytes // 1000
+        if self.devices is None:
+            return None
+        counters = psutil.disk_io_counters(perdisk=True)
+        return sum(counters[d].read_bytes for d in self.devices) // 1000
