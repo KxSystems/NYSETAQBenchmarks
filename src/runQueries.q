@@ -411,8 +411,11 @@ getAttrib: {[indexon; sortcols]
   }
 
 startTime: .z.p
-Device: first system "./src/resolve_device.sh ", DB
-.log.info "Monitoring device ", Device
+Device: $["false" ~ lower getenv `IOSTAT; ""; [
+  d: first @[system; "./src/resolve_device.sh ", DB;
+    {.log.error "Could not resolve the device for ", DB, ": ", x; exit 7}];
+  .log.info "Monitoring device ", d;
+  d]]
 
 / Written before the load so the file exists even if the process dies loading;
 / getTableStats below appends the table statistics to it. See getEngineStats.
