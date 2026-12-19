@@ -129,16 +129,16 @@ EACHPEACH: $["" ~ getenv `EACHPEACH; each; value lower getenv `EACHPEACH];
 
 IOStatError: `kB_read`kB_wrtn`kB_sum!3#0Nj
 
-getKBReadMac: {[device:`C]
-  if[device ~ enlist ""; :IOStatError];
-  iostatcmd: "iostat -d -I ", device, " 2>&1"; // -I returns the MB read as last column
+getKBReadMac: {[devices:`C]
+  if[not count devices; :IOStatError];
+  iostatcmd: "iostat -d -I ", devices, " 2>&1"; // -I prints KB/t, xfrs and total MB read per device
   r: @[system; iostatcmd; .log.error];
   if[not 0h ~ type r; :IOStatError];
-  @[IOStatError;`kB_sum;:;1000*`long$"F"$l last where not "" ~/: l:" " vs last r]
+  @[IOStatError;`kB_sum;:;`long$1000*sum "F"$last each 0N 3#l where not "" ~/: l:" " vs last r]
   }
 
-getKBReadLinux: {[device:`C]
-  iostatcmd: "iostat -dk -o JSON ", device, " 2>&1";
+getKBReadLinux: {[devices:`C]
+  iostatcmd: "iostat -dk -o JSON ", devices, " 2>&1";
   r: @[system; iostatcmd; .log.error];
   :$[0h ~ type r; [
   	iostats: @[; `disk] first @[; `statistics] first first first value flip value .j.k raze r;
@@ -163,7 +163,7 @@ writeRes: {[h; (storagebackend:`C; compparm:`C; engine:`s; format:`s; attrib:`C)
   h ,[;"\n"] SEP sv (storagebackend; compparm; string 1|system "s"; "KDB-X"; string engine; string lower format; attrib; idx; query; status), string (`long$ts), (memusage div 1000), (1 _ deltas io), ressize div 1024;
   }
 
-loadParquetDB: {[db: `C; rowgroup: `b; device: `C; writerFN]
+loadParquetDB: {[db: `C; rowgroup: `b; device:`C; writerFN]
   system "l src/loadHiveDataset.q";
 
   .log.info raze system getenv[`FLUSH], " ", db;
@@ -251,7 +251,7 @@ loadKDBDBIntoMemoryTableDict: {[db: `s; d: `d]
     tName set (`u#syms)!mappedT {[t;s] delete sym from update `s#time from select from t where sym=s}/: syms}' `trade`quote;
   }
 
-loadKDBPartitionIntoMemory: {[db: `s; device: `C; writerFN; d: `d; sortCols:`S; attrib]
+loadKDBPartitionIntoMemory: {[db: `s; device:`C; writerFN; d: `d; sortCols:`S; attrib]
   .log.info "Loading kdb+ partition ", string[d], " into memory";
   io: (), getKBRead[device]`kB_read;
   s: .z.p;
@@ -411,10 +411,10 @@ getAttrib: {[indexon; sortcols]
   }
 
 startTime: .z.p
-Device: $["false" ~ lower getenv `IOSTAT; ""; [
+Devices: $["false" ~ lower getenv `IOSTAT; ""; [
   d: first @[system; "./src/resolve_device.sh ", DB;
     {.log.error "Could not resolve the device for ", DB, ": ", x; exit 7}];
-  .log.info "Monitoring device ", d;
+  .log.info "Monitoring device(s) ", d;
   d]]
 
 / Written before the load so the file exists even if the process dies loading;
@@ -427,22 +427,22 @@ $[STORAGE_BACKEND ~ "memory"; [
   WriterFN:: writeRes[resultH; (STORAGE_BACKEND; compparm; ENGINE; FORMAT; INDEXON)];
   $[FORMAT = `TABLEDICT; [
     / For now we only support a single table dicitonary format and attr is ignored
-    loadKDBPartitionIntoMemoryTableDict[hsym `$DB; Device; WriterFN; DATE];
+    loadKDBPartitionIntoMemoryTableDict[hsym `$DB; Devices; WriterFN; DATE];
     normalize: {cnt: count each x; ([] sym: where cnt) ,' raze x}]; / convert table dictionary to normal table
    [
     attrib: getAttrib[INDEXON; SORTCOLS];
-    loadKDBPartitionIntoMemory[hsym `$DB; Device; WriterFN; DATE; SORTCOLS; attrib]]
+    loadKDBPartitionIntoMemory[hsym `$DB; Devices; WriterFN; DATE; SORTCOLS; attrib]]
    ]];
   [
     $[FORMAT like "PARQUET*"; [
       compparm: "nyi_nyi_nyi";
       WriterFN:: writeRes[resultH; (STORAGE_BACKEND; compparm; ENGINE; FORMAT; INDEXON)];
-      loadParquetDB[DB; FORMAT ~ `PARQUET_ROWGROUP; Device; WriterFN]
+      loadParquetDB[DB; FORMAT ~ `PARQUET_ROWGROUP; Devices; WriterFN]
     ]; FORMAT = `KDB; [
       compparmall: -21!hsym `$DB,"/",string[first key hsym `$DB],"/quote/sym";   // or assume that db dir name reflects compression
       compparm: $[count compparmall; "_" sv string @[;`logicalBlockSize`algorithm`zipLevel] compparmall; "0_0_0"];
       WriterFN:: writeRes[resultH; (STORAGE_BACKEND; compparm; ENGINE; FORMAT; INDEXON)];
-      loadKDBDB[DB; Device; WriterFN]
+      loadKDBDB[DB; Devices; WriterFN]
     ]; [.log.error "Unknown format ", FORMAT; exit 1]]]];
 
 if[CAPTURESTATS; getTableStats hsym `$o `statsDir]
@@ -460,7 +460,7 @@ if[ENGINE ~ `SQL;
 
 queries: QueryTable lj `idx xkey QueryMetaTable;
 queries: select idx, (except[;enlist ""] each "," vs' "," sv' flip (querytag; tags)), instrument, query, parameter from queries
-(runQuery[DB; Device; WriterFN; (IdxFilter; TagsFilter; InstrumentFilter)] value@) each queries;
+(runQuery[DB; Devices; WriterFN; (IdxFilter; TagsFilter; InstrumentFilter)] value@) each queries;
 
 .log.info "Query benchmark completed in ", 2_string .z.p - startTime;
 if[not `debug in key o; exit 0];
