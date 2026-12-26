@@ -15,8 +15,9 @@ export SIZE=tiny
 export NYSEBENCHMARKDIR=$PWD/DATA     # where downloads and generated databases live
 export DATADATE=$(curl -s https://ftp.nyse.com/Historical%20Data%20Samples/DAILY%20TAQ/| grep -oE 'EQY_US_ALL_TRADE_2[0-9]{7}' | grep -oE '2[0-9]{7}'|head -1)
 
-# Step 2: download and prepare the PSV files
-./external/kx/taq/scripts/getPSVs.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
+# Step 2: download the gzipped TAQ files and prepare the PSV files
+./external/kx/taq/scripts/downloadTAQ.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
+./external/kx/taq/scripts/preparePSVs.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
 
 # Step 3: generate the binary databases (kdb+ for kdb/kdbxsql/pykx, Parquet for duckdb/chdb/polars/pandas)
 DATAFORMAT=kdb ./generateDB.sh ${NYSEBENCHMARKDIR}/${SIZE}/psv ${NYSEBENCHMARKDIR}/${SIZE}/kdb ${DATADATE}
@@ -107,7 +108,7 @@ an arbitrary first-letter interval via their `-letters` option, e.g. `C-G`.
 
 ## Step 2: Obtaining the PSV Files
 
-Although you can download, decompress, and prepare the PSV files manually, we recommend using the `getPSVs.sh` script from the [KDB-X taq module](https://code.kx.com/kdb-x/modules/taq/overview.html#key-features). The taq repository is included as a git submodule; initialize it with:
+Although you can download, decompress, and prepare the PSV files manually, we recommend using the `downloadTAQ.sh` and `preparePSVs.sh` scripts from the [KDB-X taq module](https://code.kx.com/kdb-x/modules/taq/overview.html#key-features). The taq repository is included as a git submodule; initialize it with:
 
 ```bash
 git submodule update --init --recursive
@@ -122,20 +123,29 @@ to keep the data on a different (e.g. faster or larger) filesystem:
 export NYSEBENCHMARKDIR=$PWD/DATA
 ```
 
-Fetch the latest available date from the NYSE FTP server and run `getPSVs.sh`:
+Fetch the latest available date from the NYSE FTP server, then download and prepare the files:
 
 ```bash
 export DATADATE=$(curl -s https://ftp.nyse.com/Historical%20Data%20Samples/DAILY%20TAQ/| grep -oE 'EQY_US_ALL_TRADE_2[0-9]{7}' | grep -oE '2[0-9]{7}'|head -1)
 
-./external/kx/taq/scripts/getPSVs.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
+./external/kx/taq/scripts/downloadTAQ.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
+./external/kx/taq/scripts/preparePSVs.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
 ```
 
-The `getPSVs.sh` script:
+`downloadTAQ.sh` downloads the compressed PSV files using `curl -C` (which supports resuming interrupted downloads). `preparePSVs.sh` then:
 
-   1. Downloads the compressed PSV files using `curl -C` (which supports resuming interrupted downloads).
    1. Decompresses the files.
    1. Removes trailing lines.
    1. Adds the correct extension (`.psv`).
+   1. Filters the master and trade files to the symbol range of `--size`.
+
+<details>
+<summary>Keeping the downloaded files for later benchmark runs</summary>
+
+The NYSE FTP server keeps a given date's TAQ data for only a few months. To rerun a benchmark on the same date later, save the gzipped files that `downloadTAQ.sh` fetched (for example, in a private S3 bucket) before you run `preparePSVs.sh`, which replaces them. To reuse them, copy the `.gz` files into `${NYSEBENCHMARKDIR}/${SIZE}/psv` and run only `preparePSVs.sh`.
+
+If you can, download with `--size full`: one copy can then be prepared at any `--size`, whereas prepared PSV files are already filtered to a single size.
+</details>
 
 <details>
 <summary>NYSE DAILY TAQ Specification</summary>

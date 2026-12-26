@@ -126,12 +126,17 @@ export NYSEBENCHMARKDIR=$PWD/DATA   # where PSVs + DBs live (under the repo's DA
 export DATADATE=$(curl -s https://ftp.nyse.com/Historical%20Data%20Samples/DAILY%20TAQ/ \
   | grep -oE 'EQY_US_ALL_TRADE_2[0-9]{7}' | grep -oE '2[0-9]{7}' | head -1)
 
-./external/kx/taq/scripts/getPSVs.sh \
+./external/kx/taq/scripts/downloadTAQ.sh \
+  --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
+./external/kx/taq/scripts/preparePSVs.sh \
   --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
 ```
 
 Notes:
 - Downloads use `curl -C` and **resume** if interrupted — safe to re-run.
+- If the user already has the gzipped TAQ files (e.g. saved to S3 because NYSE
+  only keeps a date for a few months), copy them into the `psv` directory and
+  run only `preparePSVs.sh`.
 - `${DATADATE}` is reused by every later command; keep it exported in the session.
 - This is the slow, network-heavy step. Do **not** delete the `psv` directory
   until the binary databases are generated and verified (Step 3).
@@ -270,7 +275,7 @@ per-solution subdirectories of `--result-dir` (`<solution>/stats.yaml` and
 ## Troubleshooting
 
 - **`command not found: q` / `uv`** — install the missing prerequisite (above).
-- **`getPSVs.sh: No such file`** — the submodule isn't initialized; run
+- **`downloadTAQ.sh: No such file`** — the submodule isn't initialized; run
   `git submodule update --init --recursive`.
 - **kdb+ parser errors about missing modules** — the taq module's dependencies
   aren't on the KX module path; see the README *kdb+ Parser* section.

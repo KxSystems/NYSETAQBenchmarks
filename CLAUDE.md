@@ -45,7 +45,8 @@ export SIZE=tiny                       # tiny|small|medium|large|xlarge|full (se
 export NYSEBENCHMARKDIR=$PWD/DATA
 export DATADATE=20260401               # this changes as NYSE publishes new data
 
-./external/kx/taq/scripts/getPSVs.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
+./external/kx/taq/scripts/downloadTAQ.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
+./external/kx/taq/scripts/preparePSVs.sh --csvdir ${NYSEBENCHMARKDIR}/${SIZE}/psv --dates ${DATADATE} --size ${SIZE}
 
 DATAFORMAT=kdb ./generateDB.sh ${NYSEBENCHMARKDIR}/${SIZE}/psv ${NYSEBENCHMARKDIR}/${SIZE}/kdb ${DATADATE}
 SYMBOLSTOREDAS=ROWGROUP DATAFORMAT=parquet ./generateDB.sh ${NYSEBENCHMARKDIR}/${SIZE}/psv ${NYSEBENCHMARKDIR}/${SIZE}/parquet/rowgroup ${DATADATE}
@@ -112,7 +113,7 @@ q artifacts/parameters/genParameters.q -db ${NYSEBENCHMARKDIR}/${SIZE}/kdb -dst 
 
 ### Four-stage pipeline
 
-`getPSVs.sh` (submodule) → parser (`src/taqToKDB.q` for kdb+, `pysrc/taqToParquet/` for
+`downloadTAQ.sh` + `preparePSVs.sh` (submodule) → parser (`src/taqToKDB.q` for kdb+, `pysrc/taqToParquet/` for
 Hive-partitioned Parquet, both behind `generateDB.sh`) → benchmark driver → merged
 `results.psv` → optional dashboard JS. Each stage's output is the next stage's input on disk;
 data lives outside the repo tree under `$NYSEBENCHMARKDIR`.
