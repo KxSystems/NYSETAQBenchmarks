@@ -33,7 +33,7 @@ There is a single end-to-end smoke test — no unit-test framework, no linter co
 ```
 
 It builds a tiny kdb+ and Parquet DB from the submodule's test PSVs
-(`external/kx/taq/test/data`, no download needed), runs **both** benchmark drivers with
+(`external/kx/taq/test/data/bysym`, no download needed), runs **both** benchmark drivers with
 `artifacts/parameters/test`, and regenerates a dashboard JS file. It only asserts the pipeline
 runs; it checks nothing about the numbers. Run it after touching any runner, driver, query file
 or parser.

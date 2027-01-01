@@ -30,45 +30,14 @@ from datetime import datetime
 from pathlib import Path
 from functools import partial
 
-from toolz import pipe
-
 import pyarrow as pa
-import pyarrow.compute as pc
-import pyarrow.csv as csv
 import pyarrow.dataset as ds
 import pyarrow.parquet as pq
 
 import table_converters as conv
-from schemas import MASTER_SCHEMA, MASTERRENAME, EXNAMES, TRADE_SCHEMA, TRADERENAME, QUOTE_SCHEMA, QUOTERENAME
-
-PARSE_OPTIONS = csv.ParseOptions(delimiter='|')
-
-
-def identity(x):
-    return x
-
-
-def get_convert_options(schema: pa.Schema) -> pa.csv.ConvertOptions:
-    """Creates CSV convert options for a given schema.
-
-    Sets up column types, boolean true/false values, and date parsers
-    based on the input schema.
-
-    Args:
-        schema: The PyArrow schema to use for column type conversion.
-
-    Returns:
-        A PyArrow `csv.ConvertOptions` object.
-    """
-    return csv.ConvertOptions(
-        column_types=schema,
-        include_columns=schema.names,
-
-        true_values=['Y', '1'],
-        false_values=['N', '0'],
-
-        timestamp_parsers=["%Y%m%d"]
-    )
+from schemas import EXNAMES, TRADE_SCHEMA, QUOTE_SCHEMA
+from taq_parser import (get_first_letter_filter, get_quote_convs, get_quote_files, get_trade_convs,
+                        parse_and_convert, parse_master, parse_yyyymmdd)
 
 def get_write_options(sort_idx: int) -> dict[str, str | int]:
     """Get file write options (e.g. compression algorithm) based on environment variables.
@@ -97,31 +66,6 @@ def get_write_options(sort_idx: int) -> dict[str, str | int]:
         write_kwargs['data_page_size'] = ps
 
     return write_kwargs
-
-def parse_and_convert(file_path: Path, schema: pa.Schema, convs: list) -> pa.Table:
-    """Parses a PSV file into a Pyarrow table and applies a list of transformation function on the table.
-
-    Args:
-        file_path: Path to the input PSV file.
-        schema: The PyArrow schema for reading the file.
-        conv: A list of transformation functions to pipe the table through.
-
-    Returns:
-        The parsed and transformed table.
-    """
-    convert_options = get_convert_options(schema)
-    logging.info("  Parsing file %s", file_path)
-
-    table = csv.read_csv(
-        file_path,
-        parse_options=PARSE_OPTIONS,
-        convert_options=convert_options,
-        # encoding should be ascii or utf-8 but Security_Description
-        # may contain invalid characters
-        read_options=csv.ReadOptions(encoding='latin1')
-    )
-    logging.info("  Renaming and converting")
-    return pipe(table, *convs)
 
 def persist_rowgroup_per_symbol(table: pa.Table, table_output_path: Path,
                               parquet_options: dict[str, str | int],
@@ -220,40 +164,24 @@ def main(date: datetime, src: Path, dst: Path, letters: str, includetestsymbols:
     logging.info("Saving exchange names...")
     pq.write_table(pa.table({'ex': EXNAMES.keys(), 'name': EXNAMES.values()}), dst / 'exnames.parquet', compression='NONE')
 
-    if letters == "A-Z":
-        first_letter_filter = identity
-    else:
-        try:
-            start_char, end_char = letters.split('-')
-            if len(start_char) != 1 or len(end_char) != 1:
-                 raise ValueError("Range must consist of single characters.")
-            first_letter_filter = partial(conv.letter_filter, start_char, end_char)
-        except ValueError:
-            logging.error(
-                "Invalid letter parameter: '%s'. Must be in form START-END "
-                "(e.g., A-K or L-Z).",
-                letters
-            )
-            sys.exit(1)
+    try:
+        first_letter_filter = get_first_letter_filter(letters)
+    except ValueError:
+        logging.error(
+            "Invalid letter parameter: '%s'. Must be in form START-END "
+            "(e.g., A-K or L-Z).",
+            letters
+        )
+        sys.exit(1)
 
     datestr = date.strftime('%Y%m%d')
 
     logging.info("Processing master table")
-    master_file = src / f"EQY_US_ALL_REF_MASTER_{datestr}.psv"
-
+    master, extra_conv = parse_master(src, datestr, first_letter_filter, includetestsymbols)
+    # the date column is only needed for the Hive partitioning
+    add_date_column = partial(conv.add_date_column, date)
+    master = add_date_column(master)
     # no compression for the small master table
-    master = parse_and_convert(master_file, MASTER_SCHEMA, [first_letter_filter])
-    if includetestsymbols:
-        master_extra_conv = extra_conv = identity
-    else:
-        test_symbols = master['Symbol'].filter(master['Test_Symbol_Flag'])
-        master_extra_conv = lambda t: t.filter(pc.invert(t['Test_Symbol_Flag']))
-        extra_conv = partial(conv.test_symbol_filter, test_symbols)
-
-    master_conv = [master_extra_conv, conv.symbol_conv,
-                   partial(conv.convert_date_strings_to_date32, ['Effective_Date']),
-                   partial(conv.add_date_column, date), partial(conv.rename, MASTERRENAME)]
-    master = pipe(master, *master_conv)
     parquet_options_master = {'compression': 'NONE'}
     if len(master) == 0:
         logging.info("  No rows after converting. Nothing to save. exiting")
@@ -274,11 +202,8 @@ def main(date: datetime, src: Path, dst: Path, letters: str, includetestsymbols:
     maxrowgroupsize = int(os.getenv('MAXROWGROUPSIZE', str(64 * 1024 * 1024)))
 
     logging.info("Processing quote tables")
-    quote_files = list(src.glob(f"SPLITS_US_ALL_BBO_[{letters}]_{datestr}.psv"))  # first letter filter happens here
-    quote_conv = [extra_conv, conv.symbol_conv,
-            partial(conv.trim_dict_encode, ['FINRA_BBO_Indicator']),
-            partial(conv.convert_time_strings_to_duration_ns, ['Time', 'Participant_Timestamp', 'FINRA_ADF_Timestamp']),
-            partial(conv.add_date_column, date), partial(conv.rename, QUOTERENAME)]
+    quote_files = get_quote_files(src, datestr, letters)
+    quote_conv = get_quote_convs(extra_conv) + [add_date_column]
     parquet_options_quote = get_write_options(QUOTE_SCHEMA.get_field_index('Time'))
 
     if symbolstoredas is None or symbolstoredas.upper() == "ROWGROUP":
@@ -297,10 +222,7 @@ def main(date: datetime, src: Path, dst: Path, letters: str, includetestsymbols:
 
     logging.info("Processing trade tables")
     trade_file = src / f"EQY_US_ALL_TRADE_{datestr}.psv"
-    trade_conv = [first_letter_filter, extra_conv, conv.symbol_conv,
-        partial(conv.trim_dict_encode, ['Sale Condition']),
-        partial(conv.convert_time_strings_to_duration_ns, ['Time', 'Participant Timestamp', 'Trade Reporting Facility TRF Timestamp']),
-        partial(conv.add_date_column, date), partial(conv.rename, TRADERENAME)]
+    trade_conv = get_trade_convs(first_letter_filter, extra_conv) + [add_date_column]
     parquet_options_trade = get_write_options(TRADE_SCHEMA.get_field_index('Time'))
     trade = parse_and_convert(trade_file, TRADE_SCHEMA, trade_conv)
     if symbolstoredas is None or symbolstoredas.upper() == "PARTITIONCOLUMN":
@@ -310,23 +232,6 @@ def main(date: datetime, src: Path, dst: Path, letters: str, includetestsymbols:
 
     elapsed = datetime.now() - start_time
     logging.info("\nAll processing completed in %s", elapsed)
-
-def parse_yyyymmdd(date_str: str):
-    """
-    Converts a YYYYMMDD string to a datetime.datetime object.
-
-    Args:
-        date_str: The date string in 'YYYYMMDD' format (e.g., '20250701').
-
-    Returns:
-        A datetime.datetime object.
-    """
-    try:
-        return datetime.strptime(date_str, '%Y%m%d')
-    except ValueError:
-        raise argparse.ArgumentTypeError(
-            f"Invalid date format: '{date_str}'. Expected YYYYMMDD (e.g., 20250701)."
-        )
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
