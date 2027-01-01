@@ -17,7 +17,7 @@ TESTDB=${script_dir}/testdb
 TESTDBDATE=20260401
 
 # Test PSV files are available in the TAQ submodule directory.
-TESTPSV=./external/kx/taq/test/data
+TESTPSV=./external/kx/taq/test/data/bysym
 RESULTDIR=${script_dir}/results/inmemory
 
 # Remove the generated database and results on exit, even if a benchmark fails.
