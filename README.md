@@ -139,6 +139,8 @@ export DATADATE=$(curl -s https://ftp.nyse.com/Historical%20Data%20Samples/DAILY
    1. Adds the correct extension (`.psv`).
    1. Filters the master and trade files to the symbol range of `--size`.
 
+NYSE occasionally does not publish the quote file of a letter. Both scripts then skip that letter with a warning: its symbols have trade and master records, but no quotes. Check the warnings before comparing results of different dates.
+
 <details>
 <summary>Keeping the downloaded files for later benchmark runs</summary>
 
