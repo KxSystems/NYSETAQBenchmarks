@@ -4,7 +4,7 @@
 
 To run the in-memory query engine benchmark on a `tiny`-sized dataset, execute
 the following from the repository root. See the numbered steps below for details,
-prerequisites (KDB-X, [logging and printf](https://github.com/KxSystems/taq/blob/main/docs/install.md) modules, `uv`, `iostat` (from package `sysstat`)), and other data sizes/benchmarks.
+[prerequisites](#prerequisites), and other data sizes/benchmarks.
 
 ```bash
 # Fetch the taq submodule used to download the data
@@ -60,6 +60,19 @@ Running any benchmark involves four steps:
 * [Step 2](#step-2-obtaining-the-psv-files): Download the compressed PSV files from the NYSE FTP server.
 * [Step 3](#step-3-converting-psv-files-to-binary-data-formats): Convert the files into kdb+ or Parquet format.
 * [Step 4](#step-4-selecting-and-running-a-benchmark): Select and run a benchmark.
+
+## Prerequisites
+
+* [KDB-X](https://code.kx.com/kdb-x/get_started/kdb-x-install.html) with these modules:
+  * [OS](https://code.kx.com/kdb-x/modules/os/os.html) (`kx.os`), used by the q scripts to read environment variables and run programs
+  * [logging and printf](https://github.com/KxSystems/taq/blob/main/docs/install.md#dependencies)
+* [uv](https://docs.astral.sh/uv/getting-started/installation/), for the Python engines and the Parquet parser
+
+The benchmark drivers also call these tools, which most Linux distributions already have or offer as packages:
+
+* `/usr/bin/time` (GNU time), records the peak memory of each solution
+* `iostat` (package `sysstat`), IO statistics of the KDB-X runs. Set `IOSTAT=false` to do without it
+* `numactl`, only needed to pin a run to a NUMA node with `NUMANODE`
 
 ## Step 1: Selecting a Data Size
 

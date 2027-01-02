@@ -56,11 +56,14 @@ if[not STORAGE_BACKEND in ("memory"; "disk");
 if[(STORAGE_BACKEND ~ "memory") and not `date in ko;
   -2 "Date column is required for inmemory tests"; exit 2]
 
-if["" ~ getenv `FLUSH;
+os: use`kx.os
+ENV: os.env[]
+
+if["" ~ ENV`FLUSH;
   -2 "Environment variable FLUSH is not set. Maybe config/queryenv was not loaded.";
   exit 2]
 
-if[not lower[getenv `EACHPEACH] in (""; "each"; "peach");
+if[not lower[ENV`EACHPEACH] in (""; "each"; "peach");
   -2 "Invalid value for EACHPEACH environment variable. Allowed values are '', 'each' or 'peach'.";
   exit 2];
 
@@ -125,28 +128,28 @@ if[count[InstrumentFilter] and not InstrumentFilter in ("single"; "multi"; "all"
 
 (IdxFilter:`J): $[`idx in ko; parseIdxFilter o`idx; `long$()]
 
-EACHPEACH: $["" ~ getenv `EACHPEACH; each; value lower getenv `EACHPEACH];
+EACHPEACH: $["" ~ ENV`EACHPEACH; each; value lower ENV`EACHPEACH];
 
 IOStatError: `kB_read`kB_wrtn`kB_sum!3#0Nj
 
 getKBReadMac: {[devices:`C]
   if[not count devices; :IOStatError];
-  iostatcmd: "iostat -d -I ", devices, " 2>&1"; // -I prints KB/t, xfrs and total MB read per device
-  r: @[system; iostatcmd; .log.error];
+  iostatcmd: ("iostat"; "-d"; "-I"), " " vs devices; // -I prints KB/t, xfrs and total MB read per device
+  r: @[runCmd; iostatcmd; .log.error];
   if[not 0h ~ type r; :IOStatError];
   @[IOStatError;`kB_sum;:;`long$1000*sum "F"$last each 0N 3#l where not "" ~/: l:" " vs last r]
   }
 
 getKBReadLinux: {[devices:`C]
-  iostatcmd: "iostat -dk -o JSON ", devices, " 2>&1";
-  r: @[system; iostatcmd; .log.error];
+  iostatcmd: ("iostat"; "-dk"; "-o"; "JSON"), " " vs devices;
+  r: @[runCmd; iostatcmd; .log.error];
   :$[0h ~ type r; [
   	iostats: @[; `disk] first @[; `statistics] first first first value flip value .j.k raze r;
   	$[count iostats; [m:exec `long$sum kB_read, `long$sum kB_wrtn from iostats;m,([kB_sum: sum m])]; IOStatError]];
 	IOStatError]
   }
 
-getKBRead: $["false" ~ lower getenv `IOSTAT; {[x] IOStatError}; .z.o ~ `m64; getKBReadMac; getKBReadLinux]
+getKBRead: $["false" ~ lower ENV`IOSTAT; {[x] IOStatError}; .z.o ~ `m64; getKBReadMac; getKBReadLinux]
 
 getIdx: {[idx] $[10h ~ type idx; idx; string idx]}
 
@@ -166,7 +169,7 @@ writeRes: {[h; (storagebackend:`C; compparm:`C; engine:`s; format:`s; attrib:`C)
 loadParquetDB: {[db: `C; rowgroup: `b; device:`C; writerFN]
   system "l src/loadHiveDataset.q";
 
-  .log.info raze system getenv[`FLUSH], " ", db;
+  .log.info raze runCmd (ENV`FLUSH; db);
   .log.info "Collecting garbage";
   .Q.gc[];
 
@@ -294,7 +297,7 @@ loadKDBPartitionIntoMemoryTableDict: {[db: `s; device: `C; writerFN; d: `d]
 loadKDBDB: {[db: `C; device: `C; writerFN]
   io: ();
   .log.info "loading kdb DB ", db;
-  if["true" ~ lower getenv `QMAP; loadcmd,:";.Q.MAP[]"];
+  if["true" ~ lower ENV`QMAP; loadcmd,:";.Q.MAP[]"];
   io,: getKBRead[device]`kB_read;
   s: .z.p;
   memusage: last first .Q.ts[.Q.lo; (db; 0b; 0)];
@@ -344,7 +347,7 @@ runQuery: {[db: `C; device: `C; writerFN; filters; querytuple]
 
   executor: $[ENGINE ~ `SQL; $[count parameter; .s.sp[; enlist value parameter]; .s.e]; value];
   ts: io: ();
-  .log.info raze system getenv[`FLUSH], " ", db;
+  .log.info raze runCmd (ENV`FLUSH; db);
   .log.info "Collecting garbage";
   .Q.gc[];
   .log.info "[", idx, "] Running query: ", query;
@@ -411,8 +414,8 @@ getAttrib: {[indexon; sortcols]
   }
 
 startTime: .z.p
-Devices: $["false" ~ lower getenv `IOSTAT; ""; [
-  d: first @[system; "./src/resolve_device.sh ", DB;
+Devices: $["false" ~ lower ENV`IOSTAT; ""; [
+  d: first @[runCmd; ("./src/resolve_device.sh"; DB);
     {.log.error "Could not resolve the device for ", DB, ": ", x; exit 7}];
   .log.info "Monitoring device(s) ", d;
   d]]

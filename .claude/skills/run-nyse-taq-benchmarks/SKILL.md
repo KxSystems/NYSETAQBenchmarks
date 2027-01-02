@@ -85,6 +85,11 @@ mid-pipeline failure:
   ```
   For the kdb+ parser, the taq module's own dependencies must also be installed
   to the standard KX module path (see the README's *kdb+ Parser* section).
+- **KX OS module** (`kx.os`) — the q scripts read environment variables and run
+  programs with it. https://code.kx.com/kdb-x/modules/os/os.html
+- **`/usr/bin/time`** (GNU time) and **`iostat`** (package `sysstat`) — used by
+  the drivers and the KDB-X runner. Usually installed already; `IOSTAT=false`
+  does without `iostat`.
 - **`numactl`** — only if the user wants NUMA pinning via `NUMANODE` (optional).
 - Disk space and RAM matching the chosen `SIZE` (see the Disk/Memory columns below).
 
