@@ -256,6 +256,9 @@ builds and deploys it to GitHub Pages on pushes to `main`.
 * **The drivers are Linux-oriented**: `/usr/bin/time -v`, `lscpu`, `numactl`, `iostat`,
   `findmnt`. `save_environment` has a macOS branch, but a real benchmark run on macOS is not
   supported.
+* **q code uses the KX OS module (`kx.os`), not `getenv` or shell calls**: `os.env[]` for the
+  environment, `runCmd` ([src/util.q](src/util.q)) for programs. `runCmd` uses no shell. q system
+  commands such as `system "l ..."` and `system "s"` stay.
 * **Python is run via `uv run`, never via a virtualenv.** The PEP 723 inline `# /// script`
   block at the top of each entry point (`pysrc/queryrunner/main.py`,
   `pysrc/taqToParquet/main.py`) is authoritative for dependencies — that is where you pin an

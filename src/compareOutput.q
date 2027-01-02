@@ -37,6 +37,7 @@ if[not all `querymeta`queryoutput1`queryoutput2 in ko;
 
 .logger:use`kx.log
 .log:.logger.createLog[]
+os: use`kx.os
 
 system "l src/util.q"
 
@@ -72,6 +73,9 @@ types: tradeTypes, quoteTypes, ([mid: "f"; avgLiqWMid: "f"]),
 
 ERRORS: 0
 
+/ the first line of a file, without reading the whole of it
+header: {[file: `s] first "\n" vs "c"$os.read[file; 0; 65536]}
+
 compare: {[idx: `j; tags: `C]
     filename: `$"queryoutput_" , string[idx], ".csv";
     if[not filename in key queryoutput1;
@@ -86,8 +90,8 @@ compare: {[idx: `j; tags: `C]
     srct1: .Q.dd[queryoutput1; `$"queryoutput_" , string[idx], ".csv"];
     srct2: .Q.dd[queryoutput2; `$"queryoutput_" , string[idx], ".csv"];
     .log.info "Comparing tables with ", string[srct1], " and ", string srct2;
-    t1cols: `$"," vs first system "head -n 1 ", 1_string srct1;
-    t2cols: `$"," vs first system "head -n 1 ", 1_string srct2;
+    t1cols: `$"," vs header srct1;
+    t2cols: `$"," vs header srct2;
     t1: ("f"^types t1cols; enlist csv) 0: srct1;
     t2: ("f"^types t2cols; enlist csv) 0: srct2;
 
